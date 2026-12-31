@@ -14,6 +14,13 @@ input{font:inherit;font-size:22px;width:100%;max-width:420px;padding:14px;border
 canvas{background:#fff;border-radius:16px;width:100%;max-width:560px;aspect-ratio:1;touch-action:none}
 #tv canvas{max-width:42vh}#qr svg{width:min(34vh,300px);height:auto;background:#fff;border-radius:12px}
 .big{font-size:clamp(70px,14vw,180px)}
+.bell{font-size:clamp(70px,12vw,150px);display:inline-block;transform-origin:50% 0;animation:swing 1s ease-in-out infinite alternate}
+@keyframes swing{from{transform:rotate(-22deg)}to{transform:rotate(22deg)}}
+.how{max-width:800px;margin:14px auto;padding:16px;border-radius:20px;background:#ffffff1c;font-size:clamp(19px,2.4vw,34px);animation:up .6s .2s both}
+@keyframes up{from{opacity:0;transform:translateY(40px)}}
+.wipe{position:fixed;inset:0;z-index:9;pointer-events:none;background:#ffd447;animation:wipe .8s ease-in forwards}
+@keyframes wipe{from{clip-path:circle(150%)}to{clip-path:circle(0%)}}
+@media(prefers-reduced-motion:reduce){.bell{animation:none}.wipe{display:none}}
 </style></head><body><div id="app">Cargando…</div>
 <script>
 const P=['Pepe','Edu','Silvia','Guillem','Elvira','David'];
@@ -37,6 +44,20 @@ Q('mime','Elvira hace mímica. ¿Qué es?',{who:'Elvira',c:'El cuñado sabelotod
 Q('text','Predicción: ¿qué le pasará a alguien de aquí en 2027?'),
 Q('grape','Las 12 uvas: toca justo cuando aparezca la 🍇'),
 Q('text','Brindis final: tu deseo para 2027')];
+const H={vote:['🗳️ Señalados','Vota en tu móvil a quien más encaje. El más votado bebe un sorbo y quien acierte con la mayoría suma punto.'],
+quiz:['🧠 ¿Cuánto os conocéis?','Elige una respuesta en el móvil. Cada acierto suma un punto.'],
+yn:['🙊 Yo nunca','Responde Sí o No sin mentir. Quien diga Sí, bebe un sorbo.'],
+draw:['🎨 A dibujar','Una persona dibuja en su móvil, sin hablar ni escribir letras. El resto adivina entre cuatro opciones.'],
+num:['🔢 A ojo','Escribe un número. Gana quien más se acerque.'],
+lie:['🤥 Verdad o trola','Pepe cuenta una anécdota y marca en secreto si es verdad. El resto vota. Cada acierto suma punto.'],
+intr:['🕵️ El intruso','Cada uno ve una palabra en su móvil, pero una persona tiene otra distinta. Decid una pista por turnos y votad quién es.'],
+info:['💧 Pausa','Un vaso de agua para todos.'],
+bomb:['💣 La bomba','Quien tenga la bomba dice una comida de Navidad y pulsa PASAR. A quien le explote, bebe un sorbo.'],
+mime:['🤫 Mímica','Una persona actúa sin hablar. El resto elige la respuesta en el móvil.'],
+text:['✍️ Escribid','Escribe una frase en el móvil. Luego se leen todas en la tele.'],
+grape:['🍇 Las 12 uvas','Pulsa ¡ÑAM! solo cuando veas la uva, no la campana. Gana quien cace más.']};
+const intro=r=>`<div class="bell">🔔</div><h1>${H[r.t][0]}</h1><div class="how">${H[r.t][1]}</div>`;
+const wipe=()=>{const e=document.createElement('div');e.className='wipe';document.body.append(e);setTimeout(()=>e.remove(),850)};
 const $=id=>document.getElementById(id),app=$('app');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const param=new URLSearchParams(location.search).get('sala');
@@ -62,7 +83,8 @@ function extra(){const b=btn('↺ Reiniciar',b=>{if(b.dataset.ok)reset();else{b.
 let boom;
 function save(){store.room=room;store.S=S;keep();pub('s',S,true);drawTV()}
 function start(i){clearTimeout(boom);if(i>=R.length){S.ph='end';return save()}
- ding();S.i=i;S.ph='play';S.a={};S.strokes=[];const r=R[i];S.g=Date.now();
+ ding();wipe();S.i=i;S.ph='intro';S.ready=[];S.a={};S.strokes=[];S.g=Date.now();save()}
+function go(){if(S.ph!='intro')return;S.ph='play';const r=R[S.i];ding();
  if(r.t=='intr')S.spy=S.joined[Math.random()*S.joined.length|0];
  if(r.t=='bomb'){S.hold=S.joined[0]||P[0];boom=setTimeout(reveal,15000+Math.random()*20000)}
  save()}
@@ -84,7 +106,9 @@ function drawTV(){app.innerHTML='';clearInterval(beat);
   html(`<h1>🔔 Las Campanadas</h1><p>Escanead con el móvil</p><div id="qr">${q.createSvgTag(6,8)}</div><p>${esc(u)}</p><div>${P.map(n=>`<span class="chip ${S.joined.includes(n)?'ok':''}">${n}</span>`).join('')}</div>`);
   btn('Empezar',()=>start(0),!S.joined.length);return}
  if(S.ph=='end'){html(`<h1>🎆 ¡Feliz 2027!</h1><h2>${ranking()}</h2>`+(S.wishes||[]).map(w=>`<p>${esc(w)}</p>`).join(''));btn('Jugar otra vez',reset);confeti();return}
- extra();const r=R[S.i];html(`<p>Campanada ${S.i+1} de ${R.length}</p><h2>${r.q}</h2>`);
+ extra();const r=R[S.i];
+ if(S.ph=='intro'){html(`<p>Campanada ${S.i+1} de ${R.length}</p>`+intro(r)+'<p>Tocad la campana en el móvil cuando estéis listos</p><div>'+S.joined.map(n=>`<span class="chip ${S.ready.includes(n)?'ok':''}">${n}</span>`).join('')+'</div>');btn('Empezar prueba',go);return}
+ html(`<p>Campanada ${S.i+1} de ${R.length}</p><h2>${r.q}</h2>`);
  if(r.t=='draw'){const c=canvas();S.strokes.forEach(d=>line(c,d))}
  if(r.t=='bomb'&&S.ph=='play')html(`<div class="big">💣</div><h1>${S.hold}</h1>`);
  if(r.t=='grape'&&S.ph=='play'){html('<div class="big" id="g">🔔</div>');uvas(()=>setTimeout(reveal,2500))}
@@ -97,6 +121,7 @@ function drawTV(){app.innerHTML='';clearInterval(beat);
 function fromPhone(m){if(!P.includes(m.n))return;
  if(!S.joined.includes(m.n)){S.joined.push(m.n);if(m.join)return save()}
  if(m.join)return pub('s',S,true);
+ if(S.ph=='intro'){if(m.ready&&m.i==S.i&&!S.ready.includes(m.n)){S.ready.push(m.n);ding();save();if(S.joined.every(n=>S.ready.includes(n))){const i=S.i;setTimeout(()=>{if(S.i==i)go()},1500)}}return}
  if(S.ph!='play'||m.i!=S.i)return;const r=R[S.i];
  if(m.d){if(m.n==r.who){S.strokes.push(m.d);const c=app.querySelector('canvas');if(c)line(c,m.d)}return}
  if(m.pass){if(m.n==S.hold){S.hold=S.joined[(S.joined.indexOf(S.hold)+1)%S.joined.length];save()}return}
@@ -109,8 +134,9 @@ function drawPhone(){
  if(!me){app.innerHTML='<h1>¿Quién eres?</h1>';P.forEach(n=>btn(n+(S&&S.joined.includes(n)?' ✅':''),()=>{me=n;store.me=n;keep();send({join:1});last='';drawPhone()}));return}
  if(!S){app.innerHTML=`<h2>Hola, ${me}. Esperando a la tele…</h2>`;return}
  const r=R[S.i],mine=S.a&&me in S.a;
- const key=[S.ph,S.i,S.g,mine,S.hold].join();if(key==last)return;last=key;app.innerHTML='';clearInterval(beat);
+ const ready=(S.ready||[]).includes(me);const key=[S.ph,S.i,S.g,mine,S.hold,ready].join();if(key==last)return;last=key;app.innerHTML='';clearInterval(beat);
  if(S.ph=='lobby'){html(`<h1>${me}, dentro ✅</h1><p>Mira la tele</p>`);btn('No soy '+me,()=>{me='';last='';drawPhone()});return}
+ if(S.ph=='intro'){html(intro(r));const i=S.i;btn(ready?'Listo ✅':'🔔 ¡Listo!',b=>{b.disabled=true;send({ready:1,i})},ready);return}
  if(S.ph!='play'){html(S.ph=='end'?`<h1>🥂 ¡Feliz 2027, ${me}!</h1>`:`<h2>${esc(S.msg||'Mira la tele')}</h2><p>Llevas ${S.sc[me]||0} puntos</p>`);return}
  html(`<p>${me}</p><h2>${r.q}</h2>`);const i=S.i;
  const choose=list=>list.forEach(v=>btn(v,b=>{b.disabled=true;send({v,i})}));
