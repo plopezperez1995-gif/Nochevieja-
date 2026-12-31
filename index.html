@@ -1,1 +1,138 @@
-
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Las Campanadas</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:ui-rounded,system-ui,sans-serif;background:radial-gradient(#3b1f6e,#140c38) fixed;color:#fff;text-align:center;min-height:100vh;padding:calc(env(safe-area-inset-top) + 16px) 16px 40px;touch-action:manipulation}
+h1{color:#ffd447;font-size:clamp(30px,6vw,74px);animation:pop .5s}h2{font-size:clamp(22px,3.6vw,46px);margin:18px auto;max-width:1100px}
+p{font-size:clamp(17px,2.2vw,30px);margin:10px}@keyframes pop{from{transform:scale(.4);opacity:0}}
+button{font:inherit;font-size:clamp(20px,2vw,28px);font-weight:800;border:0;border-radius:16px;padding:16px 20px;margin:6px;background:#ffd447;color:#140c38;min-width:44%}
+#tv button{min-width:200px}button:active{transform:scale(.94)}button:disabled{opacity:.4}
+input{font:inherit;font-size:22px;width:100%;max-width:420px;padding:14px;border-radius:14px;border:0;text-align:center}
+.chip{display:inline-block;background:#ffffff22;border-radius:30px;padding:8px 18px;margin:5px;font-size:clamp(16px,2vw,28px);animation:pop .4s}.ok{background:#1f9d55}
+canvas{background:#fff;border-radius:16px;width:100%;max-width:560px;aspect-ratio:1;touch-action:none}
+#tv canvas{max-width:42vh}#qr svg{width:min(34vh,300px);height:auto;background:#fff;border-radius:12px}
+.big{font-size:clamp(70px,14vw,180px)}
+</style></head><body><div id="app">Cargando…</div>
+<script>
+const P=['Pepe','Edu','Silvia','Guillem','Elvira','David'];
+const Q=(t,q,x={})=>({t,q,...x});
+const R=[
+Q('vote','¿Quién es más probable que acabe cerrando el Tadeo?'),
+Q('quiz','¿A qué se dedica David?',{o:['La madera','La cocina','El teatro','La enfermería'],c:'La madera'}),
+Q('yn','Yo nunca he fingido que un regalo me encantaba'),
+Q('vote','¿Quién es más probable que lo deje todo para irse de viaje?'),
+Q('draw','Silvia dibuja en el móvil. ¿Qué es?',{who:'Silvia',c:'Las 12 uvas',o:['Las 12 uvas','Una lámpara','Un racimo de globos','Un collar']}),
+Q('num','Edu cocina para todos: ¿cuántas uvas hay en un kilo? (uvas medianas)',{c:150}),
+Q('lie','Pepe cuenta una anécdota. ¿Verdad o trola?',{who:'Pepe'}),
+Q('intr','El intruso: decid una pista por turnos y votad quién disimula',{w:['Cotillón','Cumpleaños']}),
+Q('info','💧 Ronda del agua: todos bebéis un vaso'),
+Q('quiz','Elvira es enfermera. ¿Qué recomienda para la resaca?',{o:['Agua y dormir','Otra copa','Un baño helado','Café y gimnasio'],c:'Agua y dormir'}),
+Q('bomb','La bomba: di una comida de Navidad y pasa el móvil (pulsa PASAR)'),
+Q('yn','Yo nunca he escrito a mi ex en Nochevieja'),
+Q('draw','David dibuja. ¿Qué es?',{who:'David',c:'Una silla',o:['Una silla','Una escalera','Un caballo','Una mesa']}),
+Q('vote','¿Quién es más probable que protagonice un drama digno de un Goya?'),
+Q('mime','Elvira hace mímica. ¿Qué es?',{who:'Elvira',c:'El cuñado sabelotodo',o:['El cuñado sabelotodo','La abuela con las uvas','El que llama a su ex','El rey dando el discurso']}),
+Q('text','Predicción: ¿qué le pasará a alguien de aquí en 2027?'),
+Q('grape','Las 12 uvas: toca justo cuando aparezca la 🍇'),
+Q('text','Brindis final: tu deseo para 2027')];
+const $=id=>document.getElementById(id),app=$('app');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const param=new URLSearchParams(location.search).get('sala');
+const tv=!param;if(tv)document.body.id='tv';
+let S,cli,me='',store={};
+try{store=JSON.parse(localStorage.campanadas||'{}')}catch(e){}
+const keep=()=>{try{localStorage.campanadas=JSON.stringify(store)}catch(e){}};
+const room=param||store.room||Math.random().toString(36).slice(2,8);
+const T='campanadas27/'+room+'/';
+const pub=(k,m,r)=>cli.publish(T+k,JSON.stringify(m),{retain:!!r,qos:1});
+const btn=(txt,fn,dis)=>{const b=document.createElement('button');b.textContent=txt;b.disabled=!!dis;b.onclick=()=>fn(b);app.append(b);return b};
+const html=h=>app.insertAdjacentHTML('beforeend',h);
+function canvas(){html('<div><canvas width="500" height="500"></canvas></div>');return app.querySelector('canvas')}
+function line(c,d){const x=c.getContext('2d');x.lineWidth=6;x.lineCap='round';x.strokeStyle='#140c38';x.beginPath();x.moveTo(d[0],d[1]);x.lineTo(d[2],d[3]);x.stroke()}
+let beat;
+function uvas(fn){let n=0;clearInterval(beat);beat=setInterval(()=>{n++;const g=$('g');if(!g||n>12){clearInterval(beat);if(g)fn&&fn();return}g.textContent='🍇';setTimeout(()=>g.textContent='🔔',600)},1600)}
+/* ---------- TELE ---------- */
+let ac;
+function ding(){try{ac=ac||new AudioContext();ac.resume();[660,1320,1980].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.setValueAtTime(.3/(i+1),ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+1.5);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+1.5)})}catch(e){}}
+function confeti(){for(let i=0;i<80;i++){const e=document.createElement('i');e.textContent=['🎉','✨','🍇','🥂'][i%4];e.style.cssText=`position:fixed;top:-40px;left:${Math.random()*100}vw;font-size:28px;pointer-events:none`;document.body.append(e);e.animate([{transform:'none'},{transform:`translateY(110vh) rotate(${Math.random()*720}deg)`}],{duration:2500+Math.random()*3000,delay:Math.random()*2000}).onfinish=()=>e.remove();setTimeout(()=>e.remove(),7000)}}
+function reset(){clearTimeout(boom);S={ph:'lobby',joined:[],sc:{},g:Date.now()};save()}
+function extra(){const b=btn('↺ Reiniciar',b=>{if(b.dataset.ok)reset();else{b.dataset.ok=1;b.textContent='¿Seguro? Pulsa otra vez'}});b.style.cssText='position:fixed;right:8px;bottom:8px;min-width:0;font-size:14px;padding:8px 12px;opacity:.6'}
+let boom;
+function save(){store.room=room;store.S=S;keep();pub('s',S,true);drawTV()}
+function start(i){clearTimeout(boom);if(i>=R.length){S.ph='end';return save()}
+ ding();S.i=i;S.ph='play';S.a={};S.strokes=[];const r=R[i];S.g=Date.now();
+ if(r.t=='intr')S.spy=S.joined[Math.random()*S.joined.length|0];
+ if(r.t=='bomb'){S.hold=S.joined[0]||P[0];boom=setTimeout(reveal,15000+Math.random()*20000)}
+ save()}
+const actors=r=>S.joined.filter(n=>r.t=='lie'||!(['draw','mime'].includes(r.t)&&n==r.who));
+function reveal(){if(S.ph!='play')return;clearTimeout(boom);S.ph='rev';const r=R[S.i],a=S.a,e=Object.entries(a);let win=[],msg='';
+ if(r.t=='vote'||r.t=='intr'){const c={};e.forEach(([,v])=>c[v]=(c[v]||0)+1);const m=Math.max(0,...Object.values(c)),top=Object.keys(c).filter(k=>c[k]==m);
+  if(r.t=='vote'){win=e.filter(([,v])=>top.includes(v)).map(x=>x[0]);msg=top.length?'👉 '+top.join(' y ')+': un sorbo':'Nadie ha votado'}
+  else{const caught=top.length==1&&top[0]==S.spy;win=caught?e.filter(([n,v])=>v==S.spy).map(x=>x[0]):[S.spy];msg='El intruso era '+S.spy+(caught?'. ¡Pillado! Un sorbo':'. ¡Se ha librado! Sorbo para el resto')}}
+ if(['quiz','draw','mime'].includes(r.t)){win=e.filter(([,v])=>v==r.c).map(x=>x[0]);msg='✅ '+r.c}
+ if(r.t=='yn'){const y=e.filter(([,v])=>v=='Sí').map(x=>x[0]);msg=y.length?'Sorbo para: '+y.join(', '):'Sois unos santos 😇'}
+ if(r.t=='num'&&e.length){const m=Math.min(...e.map(([,v])=>Math.abs(v-r.c)));win=e.filter(([,v])=>Math.abs(v-r.c)==m).map(x=>x[0]);msg='Unas '+r.c+'. Gana '+win.join(' y ')}
+ if(r.t=='lie'){const t=a[r.who];win=t?e.filter(([n,v])=>n!=r.who&&v==t).map(x=>x[0]):[];msg=t?'Era… '+t.toUpperCase():r.who+', ¡di en voz alta si era verdad!'}
+ if(r.t=='bomb')msg='💥 ¡BUM! Le explota a '+S.hold+': un sorbo';
+ if(r.t=='grape'){const m=Math.max(0,...e.map(x=>x[1]));win=e.filter(x=>x[1]==m).map(x=>x[0]);msg=win.length?'🍇 Gana '+win.join(' y ')+' ('+m+'/12)':'Nadie ha comido uvas'}
+ win.forEach(n=>S.sc[n]=(S.sc[n]||0)+1);S.msg=msg;save()}
+const ranking=()=>P.map(n=>[n,S.sc[n]||0]).sort((a,b)=>b[1]-a[1]).map(([n,s])=>`<span class="chip">${n} · ${s}</span>`).join('');
+function drawTV(){app.innerHTML='';clearInterval(beat);
+ if(S.ph=='lobby'){const u=location.origin+location.pathname+'?sala='+room;const q=qrcode(0,'M');q.addData(u);q.make();
+  html(`<h1>🔔 Las Campanadas</h1><p>Escanead con el móvil</p><div id="qr">${q.createSvgTag(6,8)}</div><p>${esc(u)}</p><div>${P.map(n=>`<span class="chip ${S.joined.includes(n)?'ok':''}">${n}</span>`).join('')}</div>`);
+  btn('Empezar',()=>start(0),!S.joined.length);return}
+ if(S.ph=='end'){html(`<h1>🎆 ¡Feliz 2027!</h1><h2>${ranking()}</h2>`+(S.wishes||[]).map(w=>`<p>${esc(w)}</p>`).join(''));btn('Jugar otra vez',reset);confeti();return}
+ extra();const r=R[S.i];html(`<p>Campanada ${S.i+1} de ${R.length}</p><h2>${r.q}</h2>`);
+ if(r.t=='draw'){const c=canvas();S.strokes.forEach(d=>line(c,d))}
+ if(r.t=='bomb'&&S.ph=='play')html(`<div class="big">💣</div><h1>${S.hold}</h1>`);
+ if(r.t=='grape'&&S.ph=='play'){html('<div class="big" id="g">🔔</div>');uvas(()=>setTimeout(reveal,2500))}
+ if(S.ph=='play'){html('<div>'+actors(r).map(n=>`<span class="chip ${n in S.a?'ok':''}">${n}</span>`).join('')+'</div>');
+  if(r.t=='info')btn('Hecho, siguiente',()=>start(S.i+1));else btn('Revelar',reveal)}
+ else{if(S.msg)html(`<h1>${esc(S.msg)}</h1>`);
+  if(r.t=='text')html(Object.entries(S.a).map(([n,v])=>`<p><b>${n}:</b> ${esc(v)}</p>`).join(''));
+  else if(r.t!='bomb'&&r.t!='grape')html('<div>'+Object.entries(S.a).map(([n,v])=>`<span class="chip">${n}: ${esc(v)}</span>`).join('')+'</div>');
+  html('<p>'+ranking()+'</p>');btn('Siguiente 🔔',()=>{if(S.i==R.length-1)S.wishes=Object.entries(S.a).map(([n,v])=>n+': '+v);start(S.i+1)})}}
+function fromPhone(m){if(!P.includes(m.n))return;
+ if(!S.joined.includes(m.n)){S.joined.push(m.n);if(m.join)return save()}
+ if(m.join)return pub('s',S,true);
+ if(S.ph!='play'||m.i!=S.i)return;const r=R[S.i];
+ if(m.d){if(m.n==r.who){S.strokes.push(m.d);const c=app.querySelector('canvas');if(c)line(c,m.d)}return}
+ if(m.pass){if(m.n==S.hold){S.hold=S.joined[(S.joined.indexOf(S.hold)+1)%S.joined.length];save()}return}
+ if(!actors(r).includes(m.n))return;S.a[m.n]=m.v;
+ if(r.t!='grape'&&actors(r).every(n=>n in S.a))reveal();else if(r.t!='grape')save()}
+/* ---------- MÓVIL ---------- */
+let last='';
+const send=o=>pub('in',{n:me,i:S&&S.i,...o});
+function drawPhone(){
+ if(!me){app.innerHTML='<h1>¿Quién eres?</h1>';P.forEach(n=>btn(n+(S&&S.joined.includes(n)?' ✅':''),()=>{me=n;store.me=n;keep();send({join:1});last='';drawPhone()}));return}
+ if(!S){app.innerHTML=`<h2>Hola, ${me}. Esperando a la tele…</h2>`;return}
+ const r=R[S.i],mine=S.a&&me in S.a;
+ const key=[S.ph,S.i,S.g,mine,S.hold].join();if(key==last)return;last=key;app.innerHTML='';clearInterval(beat);
+ if(S.ph=='lobby'){html(`<h1>${me}, dentro ✅</h1><p>Mira la tele</p>`);btn('No soy '+me,()=>{me='';last='';drawPhone()});return}
+ if(S.ph!='play'){html(S.ph=='end'?`<h1>🥂 ¡Feliz 2027, ${me}!</h1>`:`<h2>${esc(S.msg||'Mira la tele')}</h2><p>Llevas ${S.sc[me]||0} puntos</p>`);return}
+ html(`<p>${me}</p><h2>${r.q}</h2>`);const i=S.i;
+ const choose=list=>list.forEach(v=>btn(v,b=>{b.disabled=true;send({v,i})}));
+ if(r.t=='info'){html('<div class="big">💧</div>');return}
+ if(r.t=='bomb'){if(S.hold==me){html('<div class="big">💣</div>');btn('PASAR',()=>send({pass:1,i}))}else html(`<p>La bomba la tiene ${S.hold}</p>`);return}
+ if(mine){html('<h1>Enviado ✅</h1>');return}
+ if(r.who==me&&r.t=='mime'){html(`<h1>Haz: ${r.c}</h1><p>Sin hablar</p>`);return}
+ if(r.who==me&&r.t=='draw'){html(`<h1>Dibuja: ${r.c}</h1>`);const c=canvas();let p;const at=e=>{const b=c.getBoundingClientRect();return[(e.clientX-b.left)*500/b.width|0,(e.clientY-b.top)*500/b.height|0]};
+  c.onpointerdown=e=>{p=at(e)};c.onpointerup=c.onpointercancel=()=>p=null;let t=0;c.onpointermove=e=>{if(!p||Date.now()-t<50)return;t=Date.now();const n=at(e),d=[...p,...n];p=n;line(c,d);send({d,i})};return}
+ if(r.t=='vote')choose(P);
+ else if(r.t=='intr'){html(`<h1>Tu palabra: ${r.w[S.spy==me?1:0]}</h1><p>Cuando hayáis dado pistas, vota al intruso</p>`);choose(P.filter(n=>n!=me))}
+ else if(r.o)choose([...r.o].sort(()=>Math.random()-.5));
+ else if(r.t=='yn')choose(['Sí','No']);
+ else if(r.t=='lie'){if(r.who==me)html('<p>Cuéntala y marca en secreto qué es</p>');choose(['Verdad','Trola'])}
+ else if(r.t=='grape'){html('<div class="big" id="g">🔔</div>');let h=0,used=false;const g=$('g');btn('¡ÑAM!',()=>{if(g.textContent=='🍇'&&!used){h++;used=true}});new MutationObserver(()=>{if(g.textContent=='🔔')used=false}).observe(g,{childList:true});uvas(()=>send({v:h,i}))}
+ else{html(`<input id="v" maxlength="90" ${r.t=='num'?'type="number" inputmode="numeric"':''} aria-label="Tu respuesta"><br>`);btn('Enviar',()=>{const v=$('v').value.trim();if(v)send({v:r.t=='num'?+v:v,i})})}}
+/* ---------- CONEXIÓN ---------- */
+if(!window.mqtt){app.textContent='No carga. Revisa internet y recarga.'}else{
+ cli=mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+ if(tv){S=store.S||{ph:'lobby',joined:[],sc:{}};if(S.ph=='play'&&R[S.i].t=='bomb')boom=setTimeout(reveal,15000)}else me=store.me||'';
+ cli.on('connect',()=>{cli.subscribe(T+(tv?'in':'s'),{qos:1},()=>{if(tv)save();else{if(me)send({join:1});last='';drawPhone()}})});
+ cli.on('message',(t,m)=>{let d;try{d=JSON.parse(m)}catch(e){return}if(tv)fromPhone(d);else{S=d;if(me&&!S.joined.includes(me))send({join:1});drawPhone()}});
+ cli.on('offline',()=>{last='';app.insertAdjacentHTML('afterbegin','<p>⚠️ Sin conexión, reintentando…</p>')});
+}
+</script></body></html>
